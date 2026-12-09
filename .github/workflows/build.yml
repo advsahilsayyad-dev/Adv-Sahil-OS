@@ -40,6 +40,26 @@ jobs:
           flutter create --platforms=${{ matrix.target }} --project-name adv_sahil_os --org in.advsahil .
           cp "$RUNNER_TEMP/main.dart" lib/main.dart
           cp "$RUNNER_TEMP/pubspec.yaml" pubspec.yaml
+          grep -Fq 'v0.5 test 1' lib/main.dart
+          if [ "${{ matrix.target }}" = android ]; then
+            python3 - <<'PYANDROID'
+          from pathlib import Path
+          root = Path('android/app/src/main')
+          for f in root.rglob('MainActivity.kt'):
+              f.write_text(f.read_text().replace('FlutterActivity','FlutterFragmentActivity'))
+          f = root/'AndroidManifest.xml'
+          s = f.read_text().replace('<application', '<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.INTERNET" />\n    <application',1)
+          f.write_text(s)
+          for f in root.rglob('styles.xml'):
+              s = f.read_text()
+              import re
+              s = re.sub(r'(<style name="LaunchTheme" parent=")[^"]+',r'\1Theme.AppCompat.DayNight.NoActionBar',s)
+              f.write_text(s)
+          for f in Path('android/app').glob('build.gradle*'):
+              s = f.read_text().replace('flutter.minSdkVersion','23')
+              f.write_text(s)
+          PYANDROID
+          fi
           rm -rf test
           flutter pub get
           flutter analyze --no-fatal-infos --no-fatal-warnings
@@ -52,12 +72,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'windows'
         with:
-          name: Adv-Sahil-OS-Windows-test
+          name: Adv-Sahil-OS-Windows-v05-${{ github.run_number }}
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'android'
         with:
-          name: Adv-Sahil-OS-Android-test
+          name: Adv-Sahil-OS-Android-v05-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
