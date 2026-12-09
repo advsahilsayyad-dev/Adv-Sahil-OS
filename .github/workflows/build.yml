@@ -1,0 +1,57 @@
+name: Build private test applications
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: ubuntu-latest
+            target: android
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Generate platform scaffolding
+        shell: bash
+        run: |
+          cp lib/main.dart "$RUNNER_TEMP/main.dart"
+          cp pubspec.yaml "$RUNNER_TEMP/pubspec.yaml"
+          flutter create --platforms=${{ matrix.target }} --project-name adv_sahil_os --org in.advsahil .
+          cp "$RUNNER_TEMP/main.dart" lib/main.dart
+          cp "$RUNNER_TEMP/pubspec.yaml" pubspec.yaml
+          rm -rf test
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Build Windows
+        if: matrix.target == 'windows'
+        run: flutter build windows --release
+      - name: Build Android test APK
+        if: matrix.target == 'android'
+        run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'windows'
+        with:
+          name: Adv-Sahil-OS-Windows-test
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: matrix.target == 'android'
+        with:
+          name: Adv-Sahil-OS-Android-test
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
