@@ -15,23 +15,25 @@ Future<void> main() async {
   runApp(const App());
 }
 Future<void> openOwnerDb(String owner) async {
-  db = await openDatabase(p.join(await getDatabasesPath(),'adv_sahil_$owner.db'),version:1,onConfigure:(d)=>d.execute('PRAGMA foreign_keys=ON'),onCreate:(d,v) async {
+  db = await openDatabase(p.join(await getDatabasesPath(),'adv_sahil_$owner.db'),version:2,onUpgrade:(d,old,v) async {if(old<2)await d.execute('CREATE TABLE sync_base(id TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');},onConfigure:(d)=>d.execute('PRAGMA foreign_keys=ON'),onCreate:(d,v) async {
     await d.execute('CREATE TABLE matters(id TEXT PRIMARY KEY, court TEXT NOT NULL, number TEXT NOT NULL, title TEXT NOT NULL, client TEXT NOT NULL, stage TEXT NOT NULL, next_date TEXT, status TEXT NOT NULL, notes TEXT NOT NULL)');
     await d.execute('CREATE TABLE hearings(id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id), hearing_date TEXT NOT NULL, proceedings TEXT NOT NULL, next_date TEXT, stage TEXT NOT NULL)');
     await d.execute('CREATE INDEX matter_date ON matters(next_date)');
+    await d.execute('CREATE TABLE sync_base(id TEXT PRIMARY KEY, snapshot TEXT NOT NULL)');
   });
 }
 const cloudUrl='https://hmbcpykqcvsgsbqsopjj.supabase.co';
 const publicKey='sb_publishable_OhOz3WJm-n2Zq8mU5Dstfw_5dVSYZnw';
 String? token;
 String? owner;
-Future<dynamic> request(String method,String path,{Object? body,bool auth=true}) async {
+Future<dynamic> request(String method,String path,{Object? body,bool auth=true,bool representation=false}) async {
  final client=HttpClient()..connectionTimeout=const Duration(seconds:15);
  try {
  final req=await client.openUrl(method,Uri.parse('$cloudUrl$path')).timeout(const Duration(seconds:20));
  req.headers.set('apikey',publicKey);
  if(auth && token!=null)req.headers.set('Authorization','Bearer $token');
  req.headers.contentType=ContentType.json;
+ if(representation)req.headers.set('Prefer','return=representation');
  if(body!=null)req.write(jsonEncode(body));
  final res=await req.close().timeout(const Duration(seconds:20));
  final raw=await res.transform(utf8.decoder).join().timeout(const Duration(seconds:20));
@@ -68,26 +70,44 @@ class _Home extends State<Home>{
  Future<void> edit([Map<String,Object?>? row]) async {await Navigator.push(context,MaterialPageRoute(builder:(_)=>MatterForm(row:row)));await refresh();}
  Future<void> detail(Map<String,Object?> row) async {await Navigator.push(context,MaterialPageRoute(builder:(_)=>Detail(id:row['id'] as String)));await refresh();}
  bool syncing=false;
+ static const fields=['id','court','number','title','client','stage','next_date','status','notes'];
+ static const hearingFields=['id','matter_id','hearing_date','proceedings','next_date','stage'];
+ Map<String,Object?> subset(Map r,List<String> keys)=>{for(final f in keys)f:r[f]};
+ bool same(Map a,Map b,List<String> keys)=>keys.every((f)=>a[f]==b[f]);
+ Future<List<Map<String,dynamic>>> fetchAll(String table) async {
+ final result=<Map<String,dynamic>>[];
+ for(int offset=0;;offset+=100){final page=await request('GET','/rest/v1/$table?select=*&order=id&limit=100&offset=$offset') as List;result.addAll(page.map((r)=>Map<String,dynamic>.from(r as Map)));if(page.length<100)break;}
+ return result;
+ }
+ Future<void> remember(DatabaseExecutor t,Map r) async {await t.insert('sync_base',{'id':r['id'],'snapshot':jsonEncode(subset(r,fields))},conflictAlgorithm:ConflictAlgorithm.replace);}
  Future<void> cloudSync() async {
  if(syncing)return;setState(()=>syncing=true);
- String message='';
+ String message='';final conflicts=<String>[];int up=0,down=0,hcount=0;
  try{
- final local=await db.query('matters');
- final remote=<Map<String,dynamic>>[];
- for(int offset=0;;offset+=100){final page=await request('GET','/rest/v1/adv_matters?select=*&order=id&limit=100&offset=$offset') as List;remote.addAll(page.map((r)=>Map<String,dynamic>.from(r as Map)));if(page.length<100)break;}
- final byId={for(final r in remote)r['id']:r};
- const fields=['id','court','number','title','client','stage','next_date','status','notes'];
- int uploaded=0,downloaded=0,conflicts=0;
- for(final r in local){final other=byId[r['id']];if(other==null){await request('POST','/rest/v1/adv_matters',body:{for(final f in fields)f:r[f]});uploaded++;}else if(fields.any((f)=>r[f]!=other[f])){conflicts++;}}
+ final local=await db.query('matters');final remote=await fetchAll('adv_matters');
+ final byId={for(final r in remote)r['id']:r};final blocked=<Object?>{};
+ final bases={for(final r in await db.query('sync_base'))r['id']:jsonDecode(r['snapshot'] as String) as Map};
+ for(final r in local){final id=r['id'];final other=byId[id];final base=bases[id];
+ if(other==null){if(base!=null){blocked.add(id);conflicts.add('${r['number']}: cloud record missing');continue;}await request('POST','/rest/v1/adv_matters',body:subset(r,fields));await remember(db,r);up++;}
+ else if(same(r,other,fields)){await remember(db,r);}
+ else if(base!=null&&same(other,base,fields)){
+ final changed=await request('PATCH','/rest/v1/adv_matters?id=eq.$id&revision=eq.${other['revision']}',body:{for(final f in fields)if(f!='id')f:r[f]},representation:true) as List;
+ if(changed.length!=1){blocked.add(id);conflicts.add('${r['number']}: changed during sync');continue;}await remember(db,r);up++;
+ }else if(base!=null&&same(r,base,fields)){await db.transaction((t)async{await t.update('matters',subset(other,fields),where:'id=?',whereArgs:[id]);await remember(t,other);});down++;}
+ else{blocked.add(id);conflicts.add('${r['number']}: local and cloud differ; neither overwritten');}
+ }
  final localIds=local.map((r)=>r['id']).toSet();
- for(final r in remote){if(!localIds.contains(r['id'])){await db.insert('matters',{for(final f in fields)f:r[f]});downloaded++;}}
- message='New cases: $uploaded uploaded, $downloaded downloaded. $conflicts differing cases left unchanged. Hearing history and edits are not synchronized in this test.';
- }catch(e){message='Sync interrupted. Some new cases may have transferred. Sign in again if session expired, then retry.';}
- await refresh();if(mounted){setState(()=>syncing=false);ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(message),duration:const Duration(seconds:8)));}
+ for(final r in remote){if(!localIds.contains(r['id'])){await db.transaction((t)async{await t.insert('matters',subset(r,fields));await remember(t,r);});down++;}}
+ final lh=await db.query('hearings');final rh=await fetchAll('adv_hearings');final rhIds={for(final r in rh)r['id']:r};final lhIds=lh.map((r)=>r['id']).toSet();
+ for(final h in lh){if(blocked.contains(h['matter_id']))continue;final other=rhIds[h['id']];if(other==null){await request('POST','/rest/v1/adv_hearings',body:subset(h,hearingFields));hcount++;}else if(!same(h,other,hearingFields)){conflicts.add('Hearing ${h['hearing_date']}: differing history retained');}}
+ for(final h in rh){if(!blocked.contains(h['matter_id'])&&!lhIds.contains(h['id'])){await db.insert('hearings',subset(h,hearingFields));hcount++;}}
+ message='Cases: $up uploaded, $down downloaded. Hearings transferred: $hcount. Conflicts: ${conflicts.length}.';
+ }catch(e){message='Sync interrupted: $e. Saved local records retained. Retry after checking connection or signing in again.';}
+ await refresh();if(mounted){setState(()=>syncing=false);await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Sync report'),content:SingleChildScrollView(child:Text([message,...conflicts].join('\n'))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));}
  }
  Future<void> logout()async{if(syncing)return;token=null;owner=null;await db.close();if(mounted)Navigator.of(context).pushReplacement(MaterialPageRoute(builder:(_)=>const Login()));}
  @override Widget build(BuildContext context){final today=day(DateTime.now());final active=rows.where((r)=>r['status']=='Pending').toList();final filtered=rows.where((r)=>r.values.join(' ').toLowerCase().contains(query.toLowerCase()) && (filter=='All'||r['status']==filter)).toList();final board=active.where((r)=>r['next_date']==day(date)).toList();final items=tab==2?board:tab==1?filtered:active.where((r)=>r['next_date']==today).toList();
- return Scaffold(appBar:AppBar(title:const Text('Adv.Sahil.OS'),actions:[IconButton(tooltip:'Sync new cases only',onPressed:syncing?null:cloudSync,icon:const Icon(Icons.cloud_sync)),IconButton(onPressed:syncing?null:refresh,icon:const Icon(Icons.refresh)),IconButton(tooltip:'Sign out',onPressed:syncing?null:logout,icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:syncing?null:()=>edit(),icon:const Icon(Icons.add),label:const Text('New case')),bottomNavigationBar:MediaQuery.sizeOf(context).width>=800?null:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.work_outline),label:'Cases'),NavigationDestination(icon:Icon(Icons.calendar_month),label:'Diary')]),body:Row(children:[if(MediaQuery.sizeOf(context).width>=800)NavigationRail(extended:MediaQuery.sizeOf(context).width>=1050,selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationRailDestination(icon:Icon(Icons.home_outlined),label:Text('Home')),NavigationRailDestination(icon:Icon(Icons.work_outline),label:Text('Cases')),NavigationRailDestination(icon:Icon(Icons.calendar_month),label:Text('Diary'))]),Expanded(child:ListView(padding:const EdgeInsets.all(20),children:[if(tab==0)...[Text('Your digital chamber',style:Theme.of(context).textTheme.headlineMedium),Wrap(spacing:12,runSpacing:12,children:[metric('Active cases',active.length),metric('Today',items.length),metric('Date awaited',active.where((r)=>r['next_date']==null).length)]),const SizedBox(height:16),const Text('Today’s court board'),const SizedBox(height:8),OutlinedButton.icon(onPressed:()=>setState((){tab=2;date=DateTime.now();}),icon:const Icon(Icons.calendar_month),label:const Text('Open today’s diary'))],if(tab==1)...[Text('My cases',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),Wrap(spacing:8,children:[for(final f in ['All','Pending','Disposed','Archived']) ChoiceChip(label:Text(f),selected:filter==f,onSelected:(_)=>setState(()=>filter=f))]),const SizedBox(height:12),TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search cases'),onChanged:(v)=>setState(()=>query=v))],if(tab==2)...[Text('Combined court diary',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:8),Row(children:[IconButton(tooltip:'Previous day',onPressed:()=>setState(()=>date=DateTime(date.year,date.month,date.day-1)),icon:const Icon(Icons.chevron_left)),Expanded(child:OutlinedButton(onPressed:()=>setState(()=>date=DateTime.now()),child:const Text('Today'))),IconButton(tooltip:'Next day',onPressed:()=>setState(()=>date=DateTime(date.year,date.month,date.day+1)),icon:const Icon(Icons.chevron_right))]),ListTile(title:Text(day(date)),leading:const Icon(Icons.calendar_today),trailing:const Icon(Icons.edit_calendar),onTap:()async{final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(1900),lastDate:DateTime(2200));if(d!=null&&mounted)setState(()=>date=d);}),Text('${board.length} matters listed')],if(items.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('No cases to display.')),for(final r in items)Card(child:ListTile(title:Text('${r['number']} — ${r['title']}'),subtitle:Text('${r['court']} · ${r['stage']}\n${r['next_date']??'Date awaited'} · ${r['status']}'),isThreeLine:true,onTap:syncing?null:()=>detail(r),trailing:IconButton(icon:const Icon(Icons.edit_outlined),onPressed:syncing?null:()=>edit(r)))),const SizedBox(height:80)]))]));}
+ return Scaffold(appBar:AppBar(title:const Text('Adv.Sahil.OS v0.3C'),actions:[IconButton(tooltip:'Sync cases and hearings',onPressed:syncing?null:cloudSync,icon:const Icon(Icons.cloud_sync)),IconButton(onPressed:syncing?null:refresh,icon:const Icon(Icons.refresh)),IconButton(tooltip:'Sign out',onPressed:syncing?null:logout,icon:const Icon(Icons.logout))]),floatingActionButton:FloatingActionButton.extended(onPressed:syncing?null:()=>edit(),icon:const Icon(Icons.add),label:const Text('New case')),bottomNavigationBar:MediaQuery.sizeOf(context).width>=800?null:NavigationBar(selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationDestination(icon:Icon(Icons.home_outlined),label:'Home'),NavigationDestination(icon:Icon(Icons.work_outline),label:'Cases'),NavigationDestination(icon:Icon(Icons.calendar_month),label:'Diary')]),body:Row(children:[if(MediaQuery.sizeOf(context).width>=800)NavigationRail(extended:MediaQuery.sizeOf(context).width>=1050,selectedIndex:tab,onDestinationSelected:(i)=>setState(()=>tab=i),destinations:const [NavigationRailDestination(icon:Icon(Icons.home_outlined),label:Text('Home')),NavigationRailDestination(icon:Icon(Icons.work_outline),label:Text('Cases')),NavigationRailDestination(icon:Icon(Icons.calendar_month),label:Text('Diary'))]),Expanded(child:ListView(padding:const EdgeInsets.all(20),children:[if(tab==0)...[Text('Your digital chamber',style:Theme.of(context).textTheme.headlineMedium),Wrap(spacing:12,runSpacing:12,children:[metric('Active cases',active.length),metric('Today',items.length),metric('Date awaited',active.where((r)=>r['next_date']==null).length)]),const SizedBox(height:16),const Text('Today’s court board'),const SizedBox(height:8),OutlinedButton.icon(onPressed:()=>setState((){tab=2;date=DateTime.now();}),icon:const Icon(Icons.calendar_month),label:const Text('Open today’s diary'))],if(tab==1)...[Text('My cases',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:12),Wrap(spacing:8,children:[for(final f in ['All','Pending','Disposed','Archived']) ChoiceChip(label:Text(f),selected:filter==f,onSelected:(_)=>setState(()=>filter=f))]),const SizedBox(height:12),TextField(decoration:const InputDecoration(prefixIcon:Icon(Icons.search),labelText:'Search cases'),onChanged:(v)=>setState(()=>query=v))],if(tab==2)...[Text('Combined court diary',style:Theme.of(context).textTheme.headlineSmall),const SizedBox(height:8),Row(children:[IconButton(tooltip:'Previous day',onPressed:()=>setState(()=>date=DateTime(date.year,date.month,date.day-1)),icon:const Icon(Icons.chevron_left)),Expanded(child:OutlinedButton(onPressed:()=>setState(()=>date=DateTime.now()),child:const Text('Today'))),IconButton(tooltip:'Next day',onPressed:()=>setState(()=>date=DateTime(date.year,date.month,date.day+1)),icon:const Icon(Icons.chevron_right))]),ListTile(title:Text(day(date)),leading:const Icon(Icons.calendar_today),trailing:const Icon(Icons.edit_calendar),onTap:()async{final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(1900),lastDate:DateTime(2200));if(d!=null&&mounted)setState(()=>date=d);}),Text('${board.length} matters listed')],if(items.isEmpty)const Padding(padding:EdgeInsets.all(24),child:Text('No cases to display.')),for(final r in items)Card(child:ListTile(title:Text('${r['number']} — ${r['title']}'),subtitle:Text('${r['court']} · ${r['stage']}\n${r['next_date']??'Date awaited'} · ${r['status']}'),isThreeLine:true,onTap:syncing?null:()=>detail(r),trailing:IconButton(icon:const Icon(Icons.edit_outlined),onPressed:syncing?null:()=>edit(r)))),const SizedBox(height:80)]))]));}
  Widget metric(String label,int n)=>Card(child:Padding(padding:const EdgeInsets.all(18),child:Column(children:[Text('$n',style:const TextStyle(fontSize:28)),Text(label)])));
 }
 class MatterForm extends StatefulWidget {final Map<String,Object?>? row;const MatterForm({super.key,this.row});@override State<MatterForm> createState()=>_MatterForm();}
