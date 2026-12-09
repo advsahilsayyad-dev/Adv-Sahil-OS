@@ -40,7 +40,7 @@ jobs:
           flutter create --platforms=${{ matrix.target }} --project-name adv_sahil_os --org in.advsahil .
           cp "$RUNNER_TEMP/main.dart" lib/main.dart
           cp "$RUNNER_TEMP/pubspec.yaml" pubspec.yaml
-          grep -Fq 'v0.5 test 1' lib/main.dart
+          grep -Fq 'v0.6 test 4' lib/main.dart
           if [ "${{ matrix.target }}" = android ]; then
             python3 - <<'PYANDROID'
           from pathlib import Path
@@ -72,12 +72,12 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'windows'
         with:
-          name: Adv-Sahil-OS-Windows-v05-${{ github.run_number }}
+          name: Adv-Sahil-OS-Windows-v06-${{ github.run_number }}
           path: build/windows/x64/runner/Release/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: matrix.target == 'android'
         with:
-          name: Adv-Sahil-OS-Android-v05-${{ github.run_number }}
+          name: Adv-Sahil-OS-Android-v06-${{ github.run_number }}
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
