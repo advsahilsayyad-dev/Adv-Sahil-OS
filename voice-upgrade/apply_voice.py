@@ -142,10 +142,10 @@ class _DictationDialogState extends State<_DictationDialog> with WidgetsBindingO
       acceptResults = true;
       setState(() { listening = true; status = 'Listening…'; });
       await speech.listen(
-        localeId: matching.first.localeId,
-        listenFor: const Duration(seconds: 45),
-        pauseFor: const Duration(seconds: 4),
         listenOptions: stt.SpeechListenOptions(
+          localeId: matching.first.localeId,
+          listenFor: const Duration(seconds: 45),
+          pauseFor: const Duration(seconds: 4),
           onDevice: localOnly, partialResults: true, cancelOnError: true,
           listenMode: stt.ListenMode.dictation, autoPunctuation: false),
         onResult: (result) {
