@@ -3,7 +3,7 @@ name: Build Adv.Sahil.OS consolidated RC2
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, development/stable-updates]
     paths:
       - 'Adv-Sahil-OS-1.0-RC2-source.zip'
       - 'lib/**'
