@@ -3,7 +3,7 @@ name: Build Adv.Sahil.OS consolidated RC2
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/stable-updates]
+    branches: [main]
     paths:
       - 'Adv-Sahil-OS-1.0-RC2-source.zip'
       - 'lib/**'
@@ -83,6 +83,10 @@ jobs:
           subprocess.run([sys.executable, str(bootstrap), '--source', str(checkout), '--destination', str(prepared)], check=True)
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SOURCE_DIR={prepared}\nADV_BUILD_DIR={build}\nADV_SOURCE_DIGEST={source_digest}\n')
+
+      - name: Apply consolidated export controls
+        shell: bash
+        run: python tool/rc2_export_controls.py "$ADV_SOURCE_DIR"
 
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
