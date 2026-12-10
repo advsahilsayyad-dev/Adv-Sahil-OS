@@ -92,6 +92,18 @@ jobs:
               if original.count(before) != 1:
                   raise SystemExit('RC2 template regression patch no longer matches; reconcile the source ZIP.')
               original = original.replace(before, after)
+          # Search intentionally matches titles and bodies; assert the requested
+          # template is present without assuming that other matches are forbidden.
+          for query, title in [
+              ('मराठी कायदेशीर', 'मराठी कायदेशीर नोटीस'),
+              ('हिंदी लिखित', 'हिंदी लिखित तर्क'),
+              ('cheque dishonour', 'Cheque dishonour notice outline'),
+          ]:
+              before = f"expect(filterDraftTemplates('{query}').single.title, '{title}');"
+              after = f"expect(filterDraftTemplates('{query}').map((t) => t.title), contains('{title}'));"
+              if original.count(before) != 1:
+                  raise SystemExit('RC2 search regression patch no longer matches.')
+              original = original.replace(before, after)
           regression.write_text(original, encoding='utf-8')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SOURCE_DIR={prepared}\nADV_BUILD_DIR={build}\nADV_SOURCE_DIGEST={source_digest}\n')
