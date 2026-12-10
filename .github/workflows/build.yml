@@ -81,6 +81,18 @@ jobs:
           prepared = temporary / 'adv-sahil-source'
           build = temporary / 'adv-sahil-build'
           subprocess.run([sys.executable, str(bootstrap), '--source', str(checkout), '--destination', str(prepared)], check=True)
+          # RC2 preview contains 20 distinct templates, including Blank draft.
+          # Apply the narrow regression-test correction to the prepared ZIP source.
+          regression = prepared / 'test/practice_search_test.dart'
+          original = regression.read_text(encoding='utf-8')
+          for before, after in [
+              ('expect(draftTemplates.length, 19);', 'expect(draftTemplates.length, 20);'),
+              ('expect(draftTemplates.map((t) => t.title).toSet().length, 19);', 'expect(draftTemplates.map((t) => t.title).toSet().length, 20);'),
+          ]:
+              if original.count(before) != 1:
+                  raise SystemExit('RC2 template regression patch no longer matches; reconcile the source ZIP.')
+              original = original.replace(before, after)
+          regression.write_text(original, encoding='utf-8')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SOURCE_DIR={prepared}\nADV_BUILD_DIR={build}\nADV_SOURCE_DIGEST={source_digest}\n')
 
