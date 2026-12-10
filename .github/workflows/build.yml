@@ -20,6 +20,7 @@ on:
       - 'watchdog-upgrade/**'
       - 'bulk-upgrade/**'
       - 'voice-upgrade/**'
+      - 'ocr-upgrade/**'
 
 permissions:
   contents: read
@@ -153,6 +154,23 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('ADV_VOICE_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
 
+      - name: Apply local OCR and page index
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, sys, urllib.request
+          patch = pathlib.Path('ocr-upgrade/apply_ocr.py')
+          root = pathlib.Path(os.environ['ADV_SOURCE_DIR'])
+          subprocess.run([sys.executable, str(patch), str(root)], check=True)
+          for lang in ('eng', 'mar', 'hin'):
+              url = 'https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/' + lang + '.traineddata'
+              with urllib.request.urlopen(url, timeout=90) as response:
+                  data = response.read(32 * 1024 * 1024 + 1)
+              if not 100000 < len(data) <= 32 * 1024 * 1024:
+                  raise SystemExit('Invalid OCR language asset: ' + lang)
+              (root / 'assets/tessdata' / (lang + '.traineddata')).write_bytes(data)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write('ADV_OCR_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
+
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
         shell: pwsh
@@ -199,7 +217,7 @@ jobs:
         shell: bash
         run: |
           # Refresh only the explicitly changed dependency from the previous lock.
-          flutter pub upgrade open_filex speech_to_text
+          flutter pub upgrade open_filex speech_to_text pdfx tesseract_ocr
           flutter pub get --enforce-lockfile
 
       - name: Analyze application source
@@ -288,7 +306,7 @@ jobs:
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
-              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'watchdog_patch_sha256':os.environ['ADV_WATCHDOG_DIGEST'], 'bulk_patch_sha256':os.environ['ADV_BULK_DIGEST'], 'voice_patch_sha256':os.environ['ADV_VOICE_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'watchdog_patch_sha256':os.environ['ADV_WATCHDOG_DIGEST'], 'bulk_patch_sha256':os.environ['ADV_BULK_DIGEST'], 'voice_patch_sha256':os.environ['ADV_VOICE_DIGEST'], 'ocr_patch_sha256':os.environ['ADV_OCR_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
               'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
               'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
