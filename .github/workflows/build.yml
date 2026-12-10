@@ -16,6 +16,7 @@ on:
       - '.github/workflows/build.yml'
       - 'ui-upgrade/**'
       - 'revenue-upgrade/**'
+      - 'connections-upgrade/**'
 
 permissions:
   contents: read
@@ -113,6 +114,15 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('ADV_REVENUE_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
 
+      - name: Apply connected matters and conflict screening
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, sys
+          patch = pathlib.Path('connections-upgrade/apply_connections.py')
+          subprocess.run([sys.executable, str(patch), os.environ['ADV_SOURCE_DIR']], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write('ADV_CONNECTIONS_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
+
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
         shell: pwsh
@@ -181,8 +191,21 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          ADV_ANDROID_SIGNING_BUNDLE: ${{ secrets.ADV_ANDROID_SIGNING_BUNDLE }}
         run: |
-          import base64, os, pathlib
+          import base64, json, os, pathlib
+          bundle = os.environ.get('ADV_ANDROID_SIGNING_BUNDLE')
+          if bundle:
+              value = json.loads(bundle)
+              required = {'keystore_base64', 'store_password', 'alias', 'key_password'}
+              if set(value) != required or any(not isinstance(value[k], str) or not value[k] or '\r' in value[k] or '\n' in value[k] for k in required):
+                  raise SystemExit('Invalid signing bundle format.')
+              for key in ['store_password', 'alias', 'key_password', 'keystore_base64']:
+                  print('::add-mask::' + value[key])
+              os.environ.update(ANDROID_KEYSTORE_BASE64=value['keystore_base64'], ANDROID_KEYSTORE_PASSWORD=value['store_password'], ANDROID_KEY_ALIAS=value['alias'], ANDROID_KEY_PASSWORD=value['key_password'])
+              with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as out:
+                  for name in ['ANDROID_KEYSTORE_PASSWORD','ANDROID_KEY_ALIAS','ANDROID_KEY_PASSWORD']:
+                      out.write(name + '=' + os.environ[name] + '\n')
           names = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
           present = [bool(os.environ.get(name)) for name in names]
           if any(present) and not all(present):
@@ -220,9 +243,9 @@ jobs:
         working-directory: ${{ env.ADV_BUILD_DIR }}
         shell: bash
         env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ env.ANDROID_KEYSTORE_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ env.ANDROID_KEY_ALIAS || secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ env.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEY_PASSWORD }}
         run: flutter build apk --release --build-number=$((1000 + GITHUB_RUN_NUMBER))
 
       - name: Record build identity and verify output
@@ -235,7 +258,7 @@ jobs:
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
-              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
               'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
               'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
