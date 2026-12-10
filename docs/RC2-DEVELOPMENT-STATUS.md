@@ -1,23 +1,18 @@
-# Adv.Sahil.OS 1.0 RC2 — Preview 1
+# Adv.Sahil.OS 1.0 RC2 — Recovery verification preview
 
-Base: Build #22, commit 6d78dceb53b89c574984713ad8d2d3b05ec9a019. This is a consolidated **development preview**, not a tested production release.
+Stable base: Build #22 (`6d78dceb53b89c574984713ad8d2d3b05ec9a019`). Build #26 (`807ed6dc792634f9856d86ec069589e9307f4c2d`) passed Windows and Android Actions, including the corrected template regressions. Device installation has not been tested.
 
-## Implemented in this source package
-- Practice center: local read-only search across cases, hearings, clients, drafts, non-archived document metadata, office tasks and ledger descriptions.
-- Deadline board: pending dated hearings and open tasks, including overdue dates through the next seven days; capped results and explicit date-verification warning.
-- Navigation from hits to the corresponding case or module, with linked-case filtering for drafts and documents.
-- 14 additional English, Marathi and Hindi drafting outlines (19 total), with searchable template picker; no fabricated legal authorities or filing-ready assertions.
-- Client directory search now includes address, notes and linked case identifiers.
-- Refined glass gradient and reduced blur; opaque surfaces when glass effects are disabled.
-- New automated search, deadline and template regression tests.
-- Version and ZIP validation guard updated together; branch auto-build disabled to avoid repeated CI runs.
+## New in this revision
+- Backup screen now offers read-only verification of encrypted backup files without importing records or staging documents.
+- Checks authenticated decryption, account ownership, compatible schema, record relationships, and every managed document's size and SHA-256 digest. Reports record/document counts; not a guarantee of successful restore on a particular device.
+- Adds regression tests for valid verification, incompatible schema, wrong account and damaged document content.
+- Consolidates Build #26's 20-template count and multi-match search assertions directly into the authoritative ZIP; removes the temporary CI-only patch. Retains all existing templates and tests.
+- Source ZIP changed members checked for CRC and readback; unchanged members retain identical compressed bytes.
 
-## Validation
-Source ZIP member integrity and round-trip checks performed before commit. New Dart tests are included, but Flutter analysis, native Android/Windows compilation and device testing are NOT yet run for this preview. Baseline Build #22 remains on main. No production Supabase migration, data changes, key creation or secrets changes.
+## RC2 features previously compiled in Build #26
+Local practice search (seven modules), deadline board, linked module navigation, 20 multilingual drafting templates, improved client search and glass UI.
 
-## Still pending
-Permanent Android signing (owner-controlled keystore and repository secrets); encryption of live database and managed documents with verified migration/recovery; OneDrive Graph authentication and file synchronization; native Word integration beyond export/opening; direct authorized court-service automation; custom graphical letterhead/logo/watermark; office staff authorization; AI assistant; automated app updates; device/performance validation. Existing RC1 capabilities are preserved, not represented as newly finished RC2 features.
+## Pending verification and scope
+New recovery feature requires Windows/Android CI and physical-device validation. Permanent Android signing requires the owner's correct existing signing identity or a recovery-tested migration. Live database and managed document encryption, custom branding, OneDrive, native Word integration, court services, staff authorization, AI, automatic updates and device/performance validation remain pending. No production database or secrets changed. Do not uninstall existing APK before recovery and signing are verified.
 
-The authoritative build input is Adv-Sahil-OS-1.0-RC2-source.zip. Files under docs/rc2-review are review copies of new/modified source. Do not install an unverified preview or uninstall the existing APK. Do not merge until the remaining intended scope and verification are ready. Use one consolidated Windows/Android build at that point.
-
-Package SHA-256: `8e61de0b108be20c9f01a65a787f859e47cd82765e7150628d9e96aa8d5e25b8`
+Authoritative source ZIP Git blob: `26ed12735365649179ed43a9d100cb39898fb481`. The CI records its SHA-256 in build metadata. Keep stable main unchanged until release validation.

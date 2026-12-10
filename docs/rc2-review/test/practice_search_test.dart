@@ -89,11 +89,11 @@ void main() {
   });
 
   test('multilingual outlines are distinct and searchable', () {
-    expect(draftTemplates.length, 19);
-    expect(draftTemplates.map((t) => t.title).toSet().length, 19);
-    expect(filterDraftTemplates('मराठी कायदेशीर').single.title, 'मराठी कायदेशीर नोटीस');
-    expect(filterDraftTemplates('हिंदी लिखित').single.title, 'हिंदी लिखित तर्क');
-    expect(filterDraftTemplates('cheque dishonour').single.title, 'Cheque dishonour notice outline');
+    expect(draftTemplates.length, 20);
+    expect(draftTemplates.map((t) => t.title).toSet().length, 20);
+    expect(filterDraftTemplates('मराठी कायदेशीर').map((t) => t.title), contains('मराठी कायदेशीर नोटीस'));
+    expect(filterDraftTemplates('हिंदी लिखित').map((t) => t.title), contains('हिंदी लिखित तर्क'));
+    expect(filterDraftTemplates('cheque dishonour').map((t) => t.title), contains('Cheque dishonour notice outline'));
     expect(filterDraftTemplates('no-match-zzzz'), isEmpty);
   });
 }
