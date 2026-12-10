@@ -1,11 +1,11 @@
-name: Build Adv.Sahil.OS consolidated RC1
+name: Build Adv.Sahil.OS consolidated RC2
 
 on:
   workflow_dispatch:
   push:
-    branches: [main, development/stable-updates]
+    branches: [main]
     paths:
-      - 'Adv-Sahil-OS-1.0-RC1-source.zip'
+      - 'Adv-Sahil-OS-1.0-RC2-source.zip'
       - 'lib/**'
       - 'assets/**'
       - 'test/**'
@@ -55,8 +55,8 @@ jobs:
           import hashlib, os, pathlib, subprocess, sys, zipfile
           checkout = pathlib.Path.cwd()
           temporary = pathlib.Path(os.environ['RUNNER_TEMP'])
-          package = checkout / 'Adv-Sahil-OS-1.0-RC1-source.zip'
-          expected = '94bba43aff09468dba01d49fc3f8d17dabdd594883bf1de214866e4c92a89f08'
+          package = checkout / 'Adv-Sahil-OS-1.0-RC2-source.zip'
+          expected = '17dcb3413927892374b5cf5205e426f03bc32af3a0878cf81332c1c1865d0368'
           if package.exists():
               if package.stat().st_size > 128 * 1024 * 1024:
                   raise SystemExit('The source ZIP exceeds the upload size limit.')
@@ -206,7 +206,7 @@ jobs:
         run: |
           import hashlib, json, os, pathlib, shutil, subprocess
           root = pathlib.Path.cwd()
-          info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
+          info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.2', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
               'source':os.environ['ADV_SOURCE_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
@@ -247,7 +247,7 @@ jobs:
       - uses: actions/upload-artifact@v6.0.0
         if: matrix.target == 'windows'
         with:
-          name: Adv-Sahil-OS-Windows-1.0-RC1-${{ github.run_number }}
+          name: Adv-Sahil-OS-Windows-1.0-RC2-${{ github.run_number }}
           path: ${{ env.ADV_BUILD_DIR }}/build/windows/x64/runner/Release/
           if-no-files-found: error
           retention-days: 14
@@ -255,7 +255,7 @@ jobs:
       - uses: actions/upload-artifact@v6.0.0
         if: matrix.target == 'android'
         with:
-          name: Adv-Sahil-OS-Android-1.0-RC1-release-${{ env.ADV_SIGNING_LABEL }}-${{ github.run_number }}
+          name: Adv-Sahil-OS-Android-1.0-RC2-release-${{ env.ADV_SIGNING_LABEL }}-${{ github.run_number }}
           path: ${{ env.ADV_BUILD_DIR }}/release/android/
           if-no-files-found: error
           retention-days: 14
