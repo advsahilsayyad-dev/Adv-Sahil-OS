@@ -127,7 +127,10 @@ jobs:
       - name: Resolve dependencies
         working-directory: ${{ env.ADV_BUILD_DIR }}
         shell: bash
-        run: flutter pub get --enforce-lockfile
+        run: |
+          # Refresh only the explicitly changed dependency from the previous lock.
+          flutter pub upgrade open_filex
+          flutter pub get --enforce-lockfile
 
       - name: Analyze application source
         working-directory: ${{ env.ADV_BUILD_DIR }}
