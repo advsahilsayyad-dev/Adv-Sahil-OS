@@ -17,6 +17,7 @@ on:
       - 'ui-upgrade/**'
       - 'revenue-upgrade/**'
       - 'connections-upgrade/**'
+      - 'watchdog-upgrade/**'
 
 permissions:
   contents: read
@@ -122,6 +123,15 @@ jobs:
           subprocess.run([sys.executable, str(patch), os.environ['ADV_SOURCE_DIR']], check=True)
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('ADV_CONNECTIONS_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
+
+      - name: Apply independent interim relief watchdog and tests
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, sys
+          patch = pathlib.Path('watchdog-upgrade/apply_watchdog.py')
+          subprocess.run([sys.executable, str(patch), os.environ['ADV_SOURCE_DIR']], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write('ADV_WATCHDOG_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
 
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
@@ -258,7 +268,7 @@ jobs:
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
-              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'watchdog_patch_sha256':os.environ['ADV_WATCHDOG_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
               'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
               'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
