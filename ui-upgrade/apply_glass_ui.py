@@ -179,7 +179,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('glass-choice-search')), 'जिल्हाधिकारी');
     await tester.pumpAndSettle();
-    expect(find.text('JMFC'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'JMFC'), findsNothing);
     expect(find.text('Additional Collector / अपर जिल्हाधिकारी'), findsOneWidget);
     await tester.tap(find.text('Additional Collector / अपर जिल्हाधिकारी'));
     await tester.pumpAndSettle();
@@ -200,10 +200,13 @@ def once(s, a, b):
     return s.replace(a, b, 1)
 
 def section(s, a, b, replacement):
-    if s.count(a) != 1:
-        raise SystemExit("Unexpected RC1 UI section: " + a[:100])
-    start = s.index(a)
-    end = s.index(b, start)
+    # Match full line indentation, not a suffix of a more deeply indented line.
+    start_anchor = "\n" + a
+    end_anchor = "\n" + b
+    if s.count(start_anchor) != 1:
+        raise SystemExit("Unexpected RC1 UI section: " + a.strip()[:100])
+    start = s.index(start_anchor) + 1
+    end = s.index(end_anchor, start) + 1
     return s[:start] + replacement + s[end:]
 
 def apply(root):
