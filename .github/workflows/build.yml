@@ -3,7 +3,7 @@ name: Build Adv.Sahil.OS consolidated RC1
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/liquid-glass-picker]
     paths:
       - 'Adv-Sahil-OS-1.0-RC1-source.zip'
       - 'lib/**'
@@ -13,6 +13,7 @@ on:
       - 'sql/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
@@ -82,6 +83,15 @@ jobs:
           subprocess.run([sys.executable, str(bootstrap), '--source', str(checkout), '--destination', str(prepared)], check=True)
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SOURCE_DIR={prepared}\nADV_BUILD_DIR={build}\nADV_SOURCE_DIGEST={source_digest}\n')
+
+      - name: Apply and syntax-check the local glass picker upgrade
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, sys
+          patch = pathlib.Path('tool/apply_liquid_picker.py')
+          subprocess.run([sys.executable, str(patch), os.environ['ADV_SOURCE_DIR']], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write('ADV_PICKER_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
 
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
@@ -205,7 +215,7 @@ jobs:
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
-              'source':os.environ['ADV_SOURCE_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
               'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
               'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
