@@ -1,83 +1,258 @@
-name: Build private test applications
+name: Build Adv.Sahil.OS consolidated RC1
+
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'Adv-Sahil-OS-1.0-RC1-source.zip'
+      - 'lib/**'
+      - 'assets/**'
+      - 'test/**'
+      - 'tool/**'
+      - 'sql/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+
 permissions:
   contents: read
+
+concurrency:
+  group: adv-sahil-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: 'true'
+  FLUTTER_SUPPRESS_ANALYTICS: 'true'
+  DART_SUPPRESS_ANALYTICS: 'true'
+
 jobs:
   build:
+    name: Verify and build ${{ matrix.target }}
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-2022
             target: windows
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             target: android
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Install unzip on Windows
-        if: runner.os == 'Windows'
-        shell: powershell
+      - uses: actions/checkout@v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Prepare the consolidated source package
+        shell: python
         run: |
-          choco install unzip -y --no-progress
-          "C:\ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          import hashlib, os, pathlib, subprocess, sys, zipfile
+          checkout = pathlib.Path.cwd()
+          temporary = pathlib.Path(os.environ['RUNNER_TEMP'])
+          package = checkout / 'Adv-Sahil-OS-1.0-RC1-source.zip'
+          expected = '94bba43aff09468dba01d49fc3f8d17dabdd594883bf1de214866e4c92a89f08'
+          if package.exists():
+              if package.stat().st_size > 128 * 1024 * 1024:
+                  raise SystemExit('The source ZIP exceeds the upload size limit.')
+              with zipfile.ZipFile(package) as bundle:
+                  matches = [item for item in bundle.infolist() if item.filename == 'tool/bootstrap_update.py']
+                  if len(matches) != 1 or matches[0].file_size > 128 * 1024:
+                      raise SystemExit('The source ZIP has no unique, bounded bootstrap script.')
+                  source = bundle.read(matches[0])
+              digest = hashlib.sha256()
+              with package.open('rb') as input_file:
+                  for block in iter(lambda: input_file.read(1024 * 1024), b''):
+                      digest.update(block)
+              source_digest = digest.hexdigest()
+          else:
+              source = (checkout / 'tool/bootstrap_update.py').read_bytes()
+              source_digest = os.environ['GITHUB_SHA']
+          source = source.replace(b'\r\n', b'\n')
+          if hashlib.sha256(source).hexdigest() != expected:
+              raise SystemExit('Source package and workflow do not match. Upload the matching build.yml and source ZIP together.')
+          bootstrap = temporary / 'adv_sahil_bootstrap.py'
+          bootstrap.write_bytes(source)
+          prepared = temporary / 'adv-sahil-source'
+          build = temporary / 'adv-sahil-build'
+          subprocess.run([sys.executable, str(bootstrap), '--source', str(checkout), '--destination', str(prepared)], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write(f'ADV_SOURCE_DIR={prepared}\nADV_BUILD_DIR={build}\nADV_SOURCE_DIGEST={source_digest}\n')
+
+      - name: Prepare Windows native build tools
+        if: matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          choco install unzip nuget.commandline -y --no-progress
+          if ($LASTEXITCODE -notin @(0, 1641, 3010)) { throw 'Windows tools installation failed.' }
+          'C:\ProgramData\chocolatey\bin' | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - uses: actions/setup-java@v4
+          flutter-version: '3.38.5'
+          architecture: x64
+          cache: true
+
+      - uses: actions/setup-java@v5
         if: matrix.target == 'android'
         with:
           distribution: temurin
           java-version: '17'
-      - name: Generate platform scaffolding
+
+      - name: Generate isolated native project and apply app configuration
         shell: bash
         run: |
-          cp lib/main.dart "$RUNNER_TEMP/main.dart"
-          cp pubspec.yaml "$RUNNER_TEMP/pubspec.yaml"
-          flutter create --platforms=${{ matrix.target }} --project-name adv_sahil_os --org in.advsahil .
-          cp "$RUNNER_TEMP/main.dart" lib/main.dart
-          cp "$RUNNER_TEMP/pubspec.yaml" pubspec.yaml
-          grep -Fq 'v0.6 test 4' lib/main.dart
-          if [ "${{ matrix.target }}" = android ]; then
-            python3 - <<'PYANDROID'
-          from pathlib import Path
-          root = Path('android/app/src/main')
-          for f in root.rglob('MainActivity.kt'):
-              f.write_text(f.read_text().replace('FlutterActivity','FlutterFragmentActivity'))
-          f = root/'AndroidManifest.xml'
-          s = f.read_text().replace('<application', '<uses-permission android:name="android.permission.USE_BIOMETRIC" />\n    <uses-permission android:name="android.permission.INTERNET" />\n    <application',1)
-          f.write_text(s)
-          for f in root.rglob('styles.xml'):
-              s = f.read_text()
-              import re
-              s = re.sub(r'(<style name="LaunchTheme" parent=")[^"]+',r'\1Theme.AppCompat.DayNight.NoActionBar',s)
-              f.write_text(s)
-          for f in Path('android/app').glob('build.gradle*'):
-              s = f.read_text().replace('flutter.minSdkVersion','23')
-              f.write_text(s)
-          PYANDROID
-          fi
-          rm -rf test
-          flutter pub get
-          flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Build Windows
-        if: matrix.target == 'windows'
-        run: flutter build windows --release
-      - name: Build Android test APK
+          flutter --version
+          flutter create --no-pub --empty --platforms=${{ matrix.target }} --project-name adv_sahil_os --org in.advsahil "$ADV_BUILD_DIR"
+          python "$ADV_SOURCE_DIR/tool/prepare_platforms.py" --project "$ADV_BUILD_DIR" --source "$ADV_SOURCE_DIR" --target ${{ matrix.target }}
+
+      - name: Verify packaging and native configuration
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: python -m unittest discover -s test -p 'test_*.py' -v
+
+      - name: Verify database migration and owner permissions
         if: matrix.target == 'android'
-        run: flutter build apk --debug
-      - uses: actions/upload-artifact@v4
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check pgserver==0.1.4 psycopg2-binary==2.9.11
+          python test/verify_cloud_schema.py
+
+      - name: Resolve dependencies
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze application source
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: flutter analyze
+
+      - name: Run application and data-safety tests
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: flutter test --reporter expanded --timeout 2m --concurrency=1
+
+      - name: Configure Android signing
+        if: matrix.target == 'android'
+        shell: python
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          import base64, os, pathlib
+          names = ['ANDROID_KEYSTORE_BASE64', 'ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD']
+          present = [bool(os.environ.get(name)) for name in names]
+          if any(present) and not all(present):
+              raise SystemExit('Release signing is partially configured. Complete all four Android signing secrets.')
+          mode, label, key_path = 'debug', 'temporary-debug-key', ''
+          if all(present):
+              key = base64.b64decode(os.environ['ANDROID_KEYSTORE_BASE64'], validate=True)
+              if not 0 < len(key) <= 10 * 1024 * 1024:
+                  raise SystemExit('Invalid keystore size.')
+              location = pathlib.Path(os.environ['RUNNER_TEMP']) / 'adv-sahil-release.keystore'
+              location.write_bytes(key)
+              location.chmod(0o600)
+              mode, label, key_path = 'release', 'private-key', str(location)
+          elif os.environ.get('ANDROID_DEBUG_KEYSTORE_BASE64'):
+              key = base64.b64decode(os.environ['ANDROID_DEBUG_KEYSTORE_BASE64'], validate=True)
+              if not 0 < len(key) <= 10 * 1024 * 1024:
+                  raise SystemExit('Invalid debug keystore size.')
+              location = pathlib.Path.home() / '.android/debug.keystore'
+              location.parent.mkdir(parents=True, exist_ok=True)
+              location.write_bytes(key)
+              location.chmod(0o600)
+              label = 'stable-debug-key'
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write(f'ADV_SIGNING_MODE={mode}\nADV_SIGNING_LABEL={label}\nADV_RELEASE_KEYSTORE={key_path}\n')
+          print(f'Android release build signing identity: {label}')
+
+      - name: Build Windows application
+        if: matrix.target == 'windows'
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        run: flutter build windows --release --build-number=$((1000 + GITHUB_RUN_NUMBER))
+
+      - name: Build Android application
+        if: matrix.target == 'android'
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --build-number=$((1000 + GITHUB_RUN_NUMBER))
+
+      - name: Record build identity and verify output
+        working-directory: ${{ env.ADV_BUILD_DIR }}
+        shell: python
+        env:
+          ADV_TARGET: ${{ matrix.target }}
+        run: |
+          import hashlib, json, os, pathlib, shutil, subprocess
+          root = pathlib.Path.cwd()
+          info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
+              'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'flutter':'3.38.5', 'dart':'3.10.4',
+              'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
+              'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
+          if os.environ['ADV_TARGET'] == 'android':
+              apk = root / 'build/app/outputs/flutter-apk/app-release.apk'
+              if not apk.is_file():
+                  raise SystemExit('APK output is missing.')
+              sdk = pathlib.Path(os.environ.get('ANDROID_HOME') or os.environ['ANDROID_SDK_ROOT'])
+              signers = sorted((sdk/'build-tools').glob('*/apksigner'))
+              if not signers:
+                  raise SystemExit('Android signature verifier is missing.')
+              verified = subprocess.run([str(signers[-1]),'verify','--print-certs',str(apk)],check=True,capture_output=True,text=True)
+              info['apk_sha256'] = hashlib.sha256(apk.read_bytes()).hexdigest()
+              info['certificate'] = verified.stdout.strip()
+              package = root / 'release/android'
+              package.mkdir(parents=True, exist_ok=True)
+              shutil.copy2(apk, package/'app-release.apk')
+              (package/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+          else:
+              release = root / 'build/windows/x64/runner/Release'
+              if not (release/'adv_sahil_os.exe').is_file() or not (release/'data').is_dir():
+                  raise SystemExit('Windows application bundle is incomplete.')
+              sqlite_assets = [str(item.relative_to(release)) for item in release.rglob('*.dll') if 'sqlite' in item.name.lower()]
+              if not sqlite_assets:
+                  raise SystemExit('Windows SQLite native asset is missing from the application bundle.')
+              info['sqlite_native_assets'] = sqlite_assets
+              (release/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+          (root/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+
+      - uses: actions/upload-artifact@v6.0.0
         if: matrix.target == 'windows'
         with:
-          name: Adv-Sahil-OS-Windows-v06-${{ github.run_number }}
-          path: build/windows/x64/runner/Release/
+          name: Adv-Sahil-OS-Windows-1.0-RC1-${{ github.run_number }}
+          path: ${{ env.ADV_BUILD_DIR }}/build/windows/x64/runner/Release/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v6.0.0
         if: matrix.target == 'android'
         with:
-          name: Adv-Sahil-OS-Android-v06-${{ github.run_number }}
-          path: build/app/outputs/flutter-apk/app-debug.apk
+          name: Adv-Sahil-OS-Android-1.0-RC1-release-${{ env.ADV_SIGNING_LABEL }}-${{ github.run_number }}
+          path: ${{ env.ADV_BUILD_DIR }}/release/android/
           if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v6.0.0
+        with:
+          name: Adv-Sahil-OS-build-details-${{ matrix.target }}-${{ github.run_number }}
+          path: |
+            ${{ env.ADV_BUILD_DIR }}/BUILD-INFO.json
+            ${{ env.ADV_BUILD_DIR }}/pubspec.lock
+          if-no-files-found: error
+          retention-days: 14
