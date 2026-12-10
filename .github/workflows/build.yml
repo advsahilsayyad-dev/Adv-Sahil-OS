@@ -3,7 +3,7 @@ name: Build Adv.Sahil.OS consolidated RC1
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, development/stable-updates]
     paths:
       - 'Adv-Sahil-OS-1.0-RC1-source.zip'
       - 'lib/**'
@@ -13,6 +13,7 @@ on:
       - 'sql/**'
       - 'pubspec.yaml'
       - 'pubspec.lock'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
@@ -178,6 +179,8 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SIGNING_MODE={mode}\nADV_SIGNING_LABEL={label}\nADV_RELEASE_KEYSTORE={key_path}\n')
           print(f'Android release build signing identity: {label}')
+          if label == 'temporary-debug-key':
+              print('::warning::Temporary Android signing certificate: this APK may not update an existing installation. Do not uninstall until backup recovery is verified.')
 
       - name: Build Windows application
         if: matrix.target == 'windows'
@@ -234,6 +237,12 @@ jobs:
               info['sqlite_native_assets'] = sqlite_assets
               (release/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
           (root/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as summary:
+              summary.write('## Adv.Sahil.OS build verification\n\n')
+              for field in ('target','run','commit','source','signing'):
+                  summary.write(f'- **{field}:** `{info[field]}`\n')
+              if info['signing'] == 'temporary-debug-key':
+                  summary.write('\n**Test APK only:** temporary signing identity. Verify backup recovery before uninstalling.\n')
 
       - uses: actions/upload-artifact@v6.0.0
         if: matrix.target == 'windows'
