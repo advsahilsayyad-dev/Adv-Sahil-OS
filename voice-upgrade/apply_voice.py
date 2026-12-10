@@ -23,7 +23,7 @@ String voicePunctuation(String text) {
   ];
   var result = text;
   for (final rule in rules) {
-    final pattern = RegExp(r'(^|[ \t])(?:' + rule.$1 + r')(?=$|[ \t])',
+    final pattern = RegExp(r'(?<!\S)(?:' + rule.$1 + r')(?!\S)',
       caseSensitive: false, unicode: true);
     result = result.replaceAllMapped(pattern, (_) => rule.$2);
   }
