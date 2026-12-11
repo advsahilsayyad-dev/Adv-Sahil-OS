@@ -35,6 +35,7 @@ on:
       - 'practice-upgrade/**'
       - 'history-upgrade/**'
       - 'functional-upgrade/**'
+      - 'court-companion/**'
 
 permissions:
   contents: read
@@ -262,6 +263,16 @@ jobs:
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write('ADV_FUNCTIONAL_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
 
+      - name: Apply free official court companion
+        shell: python
+        run: |
+          import hashlib, os, pathlib, subprocess, sys
+          patch = pathlib.Path('court-companion/apply_companion.py')
+          subprocess.run([sys.executable, '-m', 'py_compile', str(patch)], check=True)
+          subprocess.run([sys.executable, str(patch), os.environ['ADV_SOURCE_DIR']], check=True)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
+              output.write('ADV_COMPANION_DIGEST=' + hashlib.sha256(patch.read_bytes()).hexdigest() + '\n')
+
       - name: Prepare Windows native build tools
         if: matrix.target == 'windows'
         shell: pwsh
@@ -402,7 +413,7 @@ jobs:
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
-              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'watchdog_patch_sha256':os.environ['ADV_WATCHDOG_DIGEST'], 'bulk_patch_sha256':os.environ['ADV_BULK_DIGEST'], 'voice_patch_sha256':os.environ['ADV_VOICE_DIGEST'], 'ocr_patch_sha256':os.environ['ADV_OCR_DIGEST'], 'calculator_patch_sha256':os.environ['ADV_CALC_DIGEST'], 'document_patch_sha256':os.environ['ADV_DOCUMENT_DIGEST'], 'security_patch_sha256':os.environ['ADV_SECURITY_DIGEST'], 'workspace_patch_sha256':os.environ['ADV_WORKSPACE_DIGEST'], 'court_finder_patch_sha256':os.environ['ADV_COURT_FINDER_DIGEST'], 'practice_patch_sha256':os.environ['ADV_PRACTICE_DIGEST'], 'history_patch_sha256':os.environ['ADV_HISTORY_DIGEST'], 'functional_patch_sha256':os.environ['ADV_FUNCTIONAL_DIGEST'], 'target':os.environ['ADV_TARGET'],
+              'source':os.environ['ADV_SOURCE_DIGEST'], 'picker_patch_sha256':os.environ['ADV_PICKER_DIGEST'], 'glass_ui_patch_sha256':os.environ['ADV_GLASS_UI_DIGEST'], 'revenue_patch_sha256':os.environ['ADV_REVENUE_DIGEST'], 'connections_patch_sha256':os.environ['ADV_CONNECTIONS_DIGEST'], 'watchdog_patch_sha256':os.environ['ADV_WATCHDOG_DIGEST'], 'bulk_patch_sha256':os.environ['ADV_BULK_DIGEST'], 'voice_patch_sha256':os.environ['ADV_VOICE_DIGEST'], 'ocr_patch_sha256':os.environ['ADV_OCR_DIGEST'], 'calculator_patch_sha256':os.environ['ADV_CALC_DIGEST'], 'document_patch_sha256':os.environ['ADV_DOCUMENT_DIGEST'], 'security_patch_sha256':os.environ['ADV_SECURITY_DIGEST'], 'workspace_patch_sha256':os.environ['ADV_WORKSPACE_DIGEST'], 'court_finder_patch_sha256':os.environ['ADV_COURT_FINDER_DIGEST'], 'practice_patch_sha256':os.environ['ADV_PRACTICE_DIGEST'], 'history_patch_sha256':os.environ['ADV_HISTORY_DIGEST'], 'functional_patch_sha256':os.environ['ADV_FUNCTIONAL_DIGEST'], 'companion_patch_sha256':os.environ['ADV_COMPANION_DIGEST'], 'target':os.environ['ADV_TARGET'],
               'flutter':'3.38.5', 'dart':'3.10.4',
               'signing':os.environ.get('ADV_SIGNING_LABEL','Windows unsigned private build'),
               'dependency_lock_sha256':hashlib.sha256((root/'pubspec.lock').read_bytes()).hexdigest()}
