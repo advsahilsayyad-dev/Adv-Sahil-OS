@@ -277,7 +277,7 @@ class _AnnexureState extends State<AnnexurePage>{
 }
 """
 
-TEST=r"""import 'package:flutter_test/flutter_test.dart';
+TEST=r'''import 'package:flutter_test/flutter_test.dart';
 import 'package:adv_sahil_os/annexure_compiler.dart';
 void main(){
   test('index pages count toward sequential annexure numbers',(){
@@ -298,7 +298,7 @@ void main(){
     expect(indexCsv(planAnnexures(['मराठी'],[1])),contains('मराठी'));
   });
 }
-"""
+'''
 
 def once(s,a,b):
     if s.count(a)!=1:
