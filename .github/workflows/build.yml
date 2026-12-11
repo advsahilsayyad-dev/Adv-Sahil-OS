@@ -359,13 +359,35 @@ jobs:
               signers = sorted((sdk/'build-tools').glob('*/apksigner'))
               if not signers:
                   raise SystemExit('Android signature verifier is missing.')
-              verified = subprocess.run([str(signers[-1]),'verify','--print-certs',str(apk)],check=True,capture_output=True,text=True)
+              verified = subprocess.run([str(signers[-1]),'verify','--verbose','--print-certs',str(apk)],check=True,capture_output=True,text=True)
               info['apk_sha256'] = hashlib.sha256(apk.read_bytes()).hexdigest()
               info['certificate'] = verified.stdout.strip()
-              matches = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)', verified.stdout)
-              if len(matches) != 1:
-                  raise SystemExit('Expected exactly one APK signing certificate.')
-              fingerprint = matches[0].replace(':', '').lower()
+              def signing_fingerprint(output):
+                  pattern = r'^\s*(?:Signer\s+(?:#\d+|\([^\r\n]+\))|V[1-4](?:\.\d+)?\s+Signer(?:\s+#\d+)?\s*:?)\s+certificate SHA-256 digest:\s*([0-9a-fA-F:]+)\s*$'
+                  values = [x.replace(':', '').lower() for x in re.findall(pattern, output, re.MULTILINE | re.IGNORECASE)]
+                  if not values or any(not re.fullmatch(r'[0-9a-f]{64}', x) for x in values) or len(set(values)) != 1:
+                      raise ValueError('Expected one unique valid APK signing certificate.')
+                  counts = re.findall(r'^\s*Number of signers:\s*(\d+)\s*$', output, re.MULTILINE | re.IGNORECASE)
+                  if any(int(x) != 1 for x in counts):
+                      raise ValueError('Expected one APK signer.')
+                  return values[0]
+              # Regression fixtures: old SDK, scheme-specific SDK, repeated same
+              # certificate across schemes, and rejection of unrelated digests.
+              sample = 'ab' * 32
+              assert signing_fingerprint('Signer #1 certificate SHA-256 digest: ' + sample) == sample
+              assert signing_fingerprint('V2 Signer: certificate SHA-256 digest: ' + sample + '\nV3.0 Signer: certificate SHA-256 digest: ' + sample) == sample
+              for invalid in ['SourceStamp certificate SHA-256 digest: ' + sample, 'Signer #1 certificate SHA-256 digest: ' + sample + '\nSigner #2 certificate SHA-256 digest: ' + 'cd' * 32, 'Number of signers: 2\nSigner #1 certificate SHA-256 digest: ' + sample]:
+                  try:
+                      signing_fingerprint(invalid)
+                  except ValueError:
+                      pass
+                  else:
+                      raise SystemExit('Certificate parser regression test failed.')
+              try:
+                  fingerprint = signing_fingerprint(verified.stdout)
+              except ValueError as error:
+                  print('APK verifier public output:\n' + verified.stdout)
+                  raise SystemExit(str(error))
               expected = os.environ.get('ADV_EXPECTED_CERT', '').replace(':','').strip().lower()
               if expected and (os.environ.get('ADV_SIGNING_LABEL') != 'private-key' or fingerprint != expected):
                   raise SystemExit('APK signing certificate does not match the pinned release identity.')
