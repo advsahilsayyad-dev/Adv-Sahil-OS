@@ -561,7 +561,9 @@ def apply(root):
     expect(find.text('Command centre'), findsOneWidget);
     await tester.enterText(find.descendant(of:find.byType(Dialog),matching:find.byType(TextField)), 'Client directory');
     await tester.pumpAndSettle();
-    expect(find.text('Client directory'), findsOneWidget);
+    final clientResult = find.widgetWithText(ListTile, 'Client directory');
+    expect(clientResult, findsOneWidget);
+    expect(tester.widget<ListTile>(clientResult).onTap, isNotNull);
     expect(tester.takeException(), isNull);
     await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();""")
