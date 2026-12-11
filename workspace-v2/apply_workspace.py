@@ -269,7 +269,7 @@ class ChamberDesk extends StatelessWidget{
           GlassPanel(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
             Row(children:[
               IconButton(onPressed:()=>onDate(DateTime(date.year,date.month,date.day-diaryDays)),icon:const Icon(Icons.chevron_left),tooltip:'Previous period'),
-              Expanded(child:TextButton(onPressed:()async{
+              Expanded(child:TextButton(key:const ValueKey('court-diary-date-picker'),onPressed:()async{
                 final d=await showDatePicker(context:context,initialDate:date,firstDate:DateTime(1900),lastDate:DateTime(2200,12,31));
                 if(d!=null&&context.mounted)onDate(d);
               },child:Text(dateLabel(localDay(date)),style:Theme.of(context).textTheme.titleMedium))),
@@ -549,7 +549,37 @@ def apply(root):
     ui.write_text(s,encoding='utf-8')
     (root/'lib/workspace_v2.dart').write_text(DART,encoding='utf-8')
     (root/'test/workspace_v2_test.dart').write_text(TEST,encoding='utf-8')
-    print('Consolidated workspace shell and integrated matter workspace applied.')
+    # Keep the original end-to-end smoke tests, adapting navigation assertions
+    # to the actual redesigned UI. Do not skip or weaken overflow checks.
+    smoke=root/'test/workspace_smoke_test.dart'
+    t=smoke.read_text(encoding='utf-8')
+    t=once(t,"import 'package:adv_sahil_os/ui.dart';","import 'package:adv_sahil_os/ui.dart';\nimport 'package:adv_sahil_os/workspace_v2.dart';")
+    t=once(t,"    expect(find.text('Client directory'), findsOneWidget);", """    expect(find.byType(DeskDock), findsOneWidget);
+    expect(tester.widget<DeskDock>(find.byType(DeskDock)).wide, isFalse);
+    await tester.tap(find.text('Workspace'));
+    await tester.pumpAndSettle();
+    expect(find.text('Command centre'), findsOneWidget);
+    await tester.enterText(find.descendant(of:find.byType(Dialog),matching:find.byType(TextField)), 'Client directory');
+    await tester.pumpAndSettle();
+    expect(find.text('Client directory'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();""")
+    t=once(t,"    expect(find.text('RCS 12/2026 — Sample civil matter'), findsOneWidget);","""    expect(find.text('RCS 12/2026'), findsOneWidget);
+    expect(find.text('Sample civil matter'), findsOneWidget);
+    expect(find.byType(DeskCase), findsOneWidget);""")
+    t=once(t,"    expect(find.byType(NavigationRail), findsOneWidget);","""    expect(find.byType(DeskDock), findsOneWidget);
+    expect(tester.widget<DeskDock>(find.byType(DeskDock)).wide, isTrue);""")
+    t=once(t,"    expect(find.byType(CalendarDatePicker), findsOneWidget);","""    expect(find.text('Court mode'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('court-diary-date-picker')));
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Cancel').last);
+    await tester.pumpAndSettle();
+    expect(find.byType(CalendarDatePicker), findsNothing);""")
+    smoke.write_text(t,encoding='utf-8')
+    print('Consolidated workspace shell and integrated matter workspace applied; smoke tests updated.')
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
