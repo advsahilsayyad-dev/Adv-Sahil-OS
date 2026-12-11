@@ -2,6 +2,11 @@ name: Build Adv.Sahil.OS consolidated RC1
 
 on:
   workflow_dispatch:
+    inputs:
+      require_stable_signing:
+        description: Require private signing key and pinned certificate for release
+        type: boolean
+        default: true
   push:
     branches: [main, feature/liquid-glass-picker]
     paths:
@@ -24,6 +29,7 @@ on:
       - 'calculator-upgrade/**'
       - 'document-upgrade/**'
       - 'security-upgrade/**'
+      - 'release-tools/**'
 
 permissions:
   contents: read
@@ -270,6 +276,8 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
           ADV_ANDROID_SIGNING_BUNDLE: ${{ secrets.ADV_ANDROID_SIGNING_BUNDLE }}
+          ADV_REQUIRE_STABLE_SIGNING: ${{ inputs.require_stable_signing }}
+          ADV_EXPECTED_CERT: ${{ vars.ADV_ANDROID_CERT_SHA256 }}
         run: |
           import base64, json, os, pathlib
           bundle = os.environ.get('ADV_ANDROID_SIGNING_BUNDLE')
@@ -306,6 +314,8 @@ jobs:
               location.write_bytes(key)
               location.chmod(0o600)
               label = 'stable-debug-key'
+          if os.environ.get('ADV_REQUIRE_STABLE_SIGNING') == 'true' and (label != 'private-key' or not os.environ.get('ADV_EXPECTED_CERT')):
+              raise SystemExit('Stable release requires a private signing key and ADV_ANDROID_CERT_SHA256 variable.')
           with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as output:
               output.write(f'ADV_SIGNING_MODE={mode}\nADV_SIGNING_LABEL={label}\nADV_RELEASE_KEYSTORE={key_path}\n')
           print(f'Android release build signing identity: {label}')
@@ -331,8 +341,9 @@ jobs:
         shell: python
         env:
           ADV_TARGET: ${{ matrix.target }}
+          ADV_EXPECTED_CERT: ${{ vars.ADV_ANDROID_CERT_SHA256 }}
         run: |
-          import hashlib, json, os, pathlib, shutil, subprocess
+          import hashlib, json, os, pathlib, shutil, subprocess, re
           root = pathlib.Path.cwd()
           info = {'application':'Adv.Sahil.OS', 'version':'1.0.0-rc.1', 'build_mode':'release',
               'commit':os.environ['GITHUB_SHA'], 'run':os.environ['GITHUB_RUN_NUMBER'],
@@ -351,9 +362,25 @@ jobs:
               verified = subprocess.run([str(signers[-1]),'verify','--print-certs',str(apk)],check=True,capture_output=True,text=True)
               info['apk_sha256'] = hashlib.sha256(apk.read_bytes()).hexdigest()
               info['certificate'] = verified.stdout.strip()
+              matches = re.findall(r'Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F:]+)', verified.stdout)
+              if len(matches) != 1:
+                  raise SystemExit('Expected exactly one APK signing certificate.')
+              fingerprint = matches[0].replace(':', '').lower()
+              expected = os.environ.get('ADV_EXPECTED_CERT', '').replace(':','').strip().lower()
+              if expected and (os.environ.get('ADV_SIGNING_LABEL') != 'private-key' or fingerprint != expected):
+                  raise SystemExit('APK signing certificate does not match the pinned release identity.')
+              info['certificate_sha256'] = fingerprint
+              info['stable_update_candidate'] = bool(expected and fingerprint == expected and os.environ.get('ADV_SIGNING_LABEL') == 'private-key')
+              aapt = signers[-1].parent / 'aapt'
+              manifest = subprocess.run([str(aapt), 'dump', 'badging', str(apk)], check=True, capture_output=True, text=True).stdout
+              match = re.search(r"package: name='([^']+)' versionCode='([^']+)'", manifest)
+              if not match or match.group(1) != 'in.advsahil.adv_sahil_os' or int(match.group(2)) != 1000 + int(os.environ['GITHUB_RUN_NUMBER']):
+                  raise SystemExit('APK identity or version mismatch.')
+              info['application_id'], info['version_code'] = match.group(1), int(match.group(2))
               package = root / 'release/android'
               package.mkdir(parents=True, exist_ok=True)
               shutil.copy2(apk, package/'app-release.apk')
+              (package/'SHA256SUMS.txt').write_text(info['apk_sha256']+'  app-release.apk\n', encoding='ascii')
               (package/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
           else:
               release = root / 'build/windows/x64/runner/Release'
@@ -364,6 +391,7 @@ jobs:
                   raise SystemExit('Windows SQLite native asset is missing from the application bundle.')
               info['sqlite_native_assets'] = sqlite_assets
               (release/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
+              (release/'SHA256SUMS.txt').write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.relative_to(release).as_posix()+'\n' for f in sorted(release.rglob('*')) if f.is_file()),encoding='utf-8')
           (root/'BUILD-INFO.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
 
       - uses: actions/upload-artifact@v6.0.0
