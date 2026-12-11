@@ -191,7 +191,7 @@ class DeskCase extends StatelessWidget{
           if(row['status']=='Pending'&&onHearing!=null)TextButton.icon(onPressed:onHearing,icon:const Icon(Icons.event_note_outlined,size:17),label:const Text('Record hearing')),
         ])),
         ReliefAlerts(row:row),
-      ]))));
+      ])));
   }
 }
 
@@ -462,7 +462,7 @@ DETAIL=r"""  int section=0;
                     const SizedBox(height:8),SelectableText(field(h,'proceedings')),
                     const SizedBox(height:8),Text('Next: '+displayDate(h['next_date']),style:Theme.of(context).textTheme.bodySmall),
                   ])),
-                ])))),
+                ]))),
             ],
             if(section==2)linkedContent(false),
             if(section==3)linkedContent(true),
