@@ -187,7 +187,7 @@ def apply(root):
     s=once(s,"  List<CourtWatch> saved=[];","  List<CourtWatch> saved=[];\n  late List<Map<String,Object?>> officeMatters;")
     s=once(s,"    super.initState();\n    saved=","    super.initState();\n    officeMatters=List.of(widget.matters);\n    saved=")
     s=once(s,"  Future<void> link(CourtWatch row)async{",METHOD+"  Future<void> link(CourtWatch row)async{")
-    s=once(s,"for(final m in widget.matters)m['id'].toString()","for(final m in officeMatters)m['id'].toString()")
+    s=once(s,"final options={'':'Unlink',for(final m in widget.matters)m['id'].toString()","final options={'':'Unlink',for(final m in officeMatters)m['id'].toString()")
     s=once(s,"final byId={for(final m in widget.matters)","final byId={for(final m in officeMatters)")
     s=once(s,"    try{await persist([for(final r in saved)r.cnr==row.cnr?CourtWatch(r.cnr,title:r.title,matterId:chosen.isEmpty?null:chosen):r]);}\n    catch(_){message('Could not link matter.');}","""    try{
       if(chosen.isNotEmpty){
